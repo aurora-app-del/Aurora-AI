@@ -15,8 +15,8 @@ android.api = 34
 android.minapi = 24
 android.archs = arm64-v8a
 
-# A linha master do python-for-android suporta Python até 3.12.
-p4a.branch = master
+# A branch develop contém a correção para o wheel Android do charset-normalizer no Python 3.14.
+p4a.branch = develop
 
 [buildozer]
 log_level = 2
