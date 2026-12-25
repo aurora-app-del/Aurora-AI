@@ -236,6 +236,10 @@ jobs:
           echo "platform-tools:"
           ls -la "$BUILD_SDK/platform-tools"
 
+      - name: Validate Python syntax
+        run: |
+          python -m py_compile main.py
+
       - name: Build APK
         timeout-minutes: 45
         run: |
