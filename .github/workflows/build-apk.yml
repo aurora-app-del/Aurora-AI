@@ -5,9 +5,16 @@ on:
   push:
     branches:
       - main
+      - "fix/**"
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
 
 concurrency:
-  group: aurora-apk-build
+  group: aurora-apk-build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -51,7 +58,7 @@ jobs:
       - name: Install Buildozer
         run: |
           python -m pip install --upgrade pip setuptools wheel
-          pip install buildozer "cython<3"
+          pip install "buildozer==1.5.0" "Cython==0.29.34"
 
       - name: Configure Android SDK
         run: |
@@ -70,8 +77,8 @@ jobs:
           sdkmanager \
             --sdk_root="$ANDROID_SDK_ROOT" \
             "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;37.0.0"
+            "platforms;android-34" \
+            "build-tools;34.0.0"
 
       - name: Accept Android licenses again
         run: |
@@ -97,8 +104,8 @@ jobs:
           "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
             --sdk_root="$BUILD_SDK" \
             "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;37.0.0"
+            "platforms;android-34" \
+            "build-tools;34.0.0"
 
           echo ""
           echo "Build Tools instalados:"
@@ -230,6 +237,7 @@ jobs:
           ls -la "$BUILD_SDK/platform-tools"
 
       - name: Build APK
+        timeout-minutes: 45
         run: |
           buildozer android debug
 
