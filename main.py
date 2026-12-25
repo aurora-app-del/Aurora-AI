@@ -88,11 +88,16 @@ class Store:
             pass
         # A chave nunca é gravada em config.json: permanece apenas na memória.
         self.cfg["api_key"] = ""
+        for key_name in ("model", "personality"):
+            if not isinstance(self.cfg.get(key_name), str) or not self.cfg[key_name].strip():
+                self.cfg[key_name] = DEFAULT_CONFIG[key_name]
         try:
             self.cfg["max_tokens"] = max(1, min(8192, int(self.cfg["max_tokens"])))
-            self.cfg["max_history"] = max(2, min(100, int(self.cfg["max_history"])))
         except (TypeError, ValueError):
             self.cfg["max_tokens"] = DEFAULT_CONFIG["max_tokens"]
+        try:
+            self.cfg["max_history"] = max(2, min(100, int(self.cfg["max_history"])))
+        except (TypeError, ValueError):
             self.cfg["max_history"] = DEFAULT_CONFIG["max_history"]
         conn = sqlite3.connect(self.db_path)
         conn.executescript(SCHEMA)
