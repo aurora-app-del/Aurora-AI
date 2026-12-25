@@ -146,8 +146,14 @@ class Store:
     def delete(self, table, item_id):
         if table not in ("memory", "notes", "tasks"):
             raise ValueError("Tabela inválida.")
-        rows = self.q(f"DELETE FROM {table} WHERE id=?", (item_id,))
-        return rows is not None
+        with self.lock:
+            conn = sqlite3.connect(self.db_path)
+            try:
+                cur = conn.execute(f"DELETE FROM {table} WHERE id=?", (item_id,))
+                conn.commit()
+                return cur.rowcount > 0
+            finally:
+                conn.close()
 
     def finish_task(self, item_id):
         with self.lock:
