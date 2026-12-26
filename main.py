@@ -1,7 +1,7 @@
 # ==============================================================
-# AURORA 8.0 - Assistente pessoal com IA real (Claude) para Android
+# AURORA 8.1 - Assistente pessoal com IA NVIDIA NIM para Android
 #
-# - Conversa de verdade com o Claude pela API da Anthropic
+# - Conversa com modelos NVIDIA Nemotron pela API NVIDIA NIM
 # - Memoria, notas e tarefas salvas no celular (SQLite)
 # - Tudo configuravel dentro do app (chave, modelo, personalidade)
 # - Arquivo unico, pronto para o Buildozer (main.py)
@@ -16,12 +16,12 @@ import time
 
 import requests
 
-API_URL = "https://api.anthropic.com/v1/messages"
-API_VERSION = "2023-06-01"
+NVIDIA_API_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
+DEFAULT_NVIDIA_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
 
 DEFAULT_CONFIG = {
     "api_key": "",
-    "model": "claude-sonnet-5-5",
+    "model": DEFAULT_NVIDIA_MODEL,
     "max_tokens": 1024,
     "max_history": 24,
     "personality": (
@@ -88,6 +88,9 @@ class Store:
             pass
         # A chave nunca é gravada em config.json: permanece apenas na memória.
         self.cfg["api_key"] = ""
+        # Migra configurações antigas que ainda apontavam para Claude.
+        if str(self.cfg.get("model", "")).startswith("claude-"):
+            self.cfg["model"] = DEFAULT_NVIDIA_MODEL
         for key_name in ("model", "personality"):
             if not isinstance(self.cfg.get(key_name), str) or not self.cfg[key_name].strip():
                 self.cfg[key_name] = DEFAULT_CONFIG[key_name]
@@ -274,39 +277,45 @@ def clean_history(rows):
     return out
 
 
-def ask_claude(store):
+def ask_nvidia(store):
+    """Envia o histórico para um endpoint NVIDIA NIM compatível com Chat Completions."""
     cfg = store.cfg
     key = cfg["api_key"].strip()
     if not key:
         raise AuroraError(
-            "Falta a chave da API. Toque em Config e cole a sua chave "
-            "(console.anthropic.com).")
+            "Falta a chave da NVIDIA. Toque em Config e cole sua chave NVIDIA NIM.")
+
     msgs = clean_history(store.history(int(cfg["max_history"])))
     if not msgs:
         raise AuroraError("Nada para responder.")
+
+    # A API NVIDIA aceita system como primeira mensagem do array.
+    api_messages = [{"role": "system", "content": build_system(store)}] + msgs
     body = {
-        "model": cfg["model"].strip(),
+        "model": cfg["model"].strip() or DEFAULT_NVIDIA_MODEL,
+        "messages": api_messages,
         "max_tokens": int(cfg["max_tokens"]),
-        "system": build_system(store),
-        "messages": msgs,
+        "stream": False,
     }
     headers = {
-        "x-api-key": key,
-        "anthropic-version": API_VERSION,
-        "content-type": "application/json",
+        "Authorization": "Bearer " + key,
+        "Accept": "application/json",
+        "Content-Type": "application/json",
     }
-    r = None
+
+    response = None
     for attempt in range(3):
         try:
-            r = requests.post(API_URL, headers=headers, json=body,
-                              timeout=(15, 60))
+            response = requests.post(
+                NVIDIA_API_URL, headers=headers, json=body, timeout=(15, 90))
         except requests.exceptions.RequestException:
             if attempt == 2:
                 raise
             time.sleep(2 ** attempt)
             continue
-        if r.status_code in (429, 500, 502, 503, 504, 529) and attempt < 2:
-            retry_after = r.headers.get("retry-after", "")
+
+        if response.status_code in (429, 500, 502, 503, 504) and attempt < 2:
+            retry_after = response.headers.get("retry-after", "")
             try:
                 delay = max(1, min(10, int(retry_after)))
             except (TypeError, ValueError):
@@ -315,27 +324,38 @@ def ask_claude(store):
             continue
         break
 
-    if r is None:
-        raise AuroraError("Não foi possível conectar à API. Tente novamente.")
-    if r.status_code != 200:
-        if r.status_code == 401:
-            raise AuroraError("Chave da API inválida. Confira em Config.")
-        if r.status_code == 403:
-            raise AuroraError("A API recusou o acesso. Confira a conta e as permissões da chave.")
-        if r.status_code == 404:
-            raise AuroraError("Modelo não encontrado. Confira o identificador em Config.")
-        if r.status_code == 429:
-            raise AuroraError("Limite da API atingido. Aguarde um pouco e tente novamente.")
-        if r.status_code in (500, 502, 503, 504, 529):
-            raise AuroraError("O serviço da IA está temporariamente indisponível. Tente novamente.")
-        raise AuroraError(f"A API retornou erro HTTP {r.status_code}. Confira as configurações.")
-    data = r.json()
-    text = "".join(b.get("text", "") for b in data.get("content", [])
-                   if b.get("type") == "text").strip()
-    if not text:
-        raise AuroraError("A IA não devolveu texto. Tente de novo.")
-    return text
+    if response is None:
+        raise AuroraError("Não foi possível conectar à NVIDIA. Tente novamente.")
+    if response.status_code != 200:
+        if response.status_code == 401:
+            raise AuroraError("Chave NVIDIA inválida. Confira em Config.")
+        if response.status_code == 403:
+            raise AuroraError("A NVIDIA recusou o acesso. Confira a conta e as permissões da chave.")
+        if response.status_code == 404:
+            raise AuroraError("Modelo NVIDIA não encontrado. Confira o identificador em Config.")
+        if response.status_code == 429:
+            raise AuroraError("Limite gratuito da NVIDIA atingido. Aguarde e tente novamente.")
+        if response.status_code in (500, 502, 503, 504):
+            raise AuroraError("O serviço NVIDIA está temporariamente indisponível. Tente novamente.")
+        raise AuroraError(f"A API NVIDIA retornou erro HTTP {response.status_code}.")
 
+    try:
+        data = response.json()
+        choices = data.get("choices") or []
+        message = choices[0].get("message", {}) if choices else {}
+        answer = message.get("content", "")
+        if isinstance(answer, list):
+            answer = "".join(
+                part.get("text", "") for part in answer
+                if isinstance(part, dict) and part.get("type") == "text"
+            )
+        answer = str(answer or "").strip()
+    except (ValueError, TypeError, IndexError, AttributeError):
+        raise AuroraError("A NVIDIA devolveu uma resposta em formato inesperado.")
+
+    if not answer:
+        raise AuroraError("A NVIDIA não devolveu texto. Tente novamente.")
+    return answer
 
 # ---------------------------- UI ------------------------------
 from kivy.app import App
@@ -436,8 +456,12 @@ class AuroraApp(App):
         for r in rows:
             self.add_bubble(r["content"], r["role"] == "user")
         if not self.store.cfg["api_key"].strip():
-            self.add_bubble("Para eu conversar com a IA, toque em Config "
-                            "e cole a sua chave da API.", False)
+            self.add_bubble("Para conversar com a IA, toque em Config "
+                            "e cole sua chave NVIDIA NIM.", False)
+        self.add_bubble(
+            "Aviso: as mensagens são enviadas aos servidores NVIDIA. "
+            "Evite compartilhar dados pessoais ou informações confidenciais.",
+            False)
 
     def send(self, *a):
         text = self.input.text.strip()
@@ -461,7 +485,7 @@ class AuroraApp(App):
     def _work(self):
         ok = True
         try:
-            reply = ask_claude(self.store)
+            reply = ask_nvidia(self.store)
         except AuroraError as e:
             reply, ok = str(e), False
         except requests.exceptions.RequestException:
@@ -498,12 +522,12 @@ class AuroraApp(App):
             return t
 
         box.add_widget(Label(
-            text="A chave da API fica somente nesta sessão e não é salva no arquivo de configuração.",
+            text="A chave NVIDIA fica somente nesta sessão e não é salva no arquivo de configuração.",
             size_hint_y=None, height=dp(42), halign="left",
             text_size=(dp(300), None)))
-        key = field("Chave da API", cfg["api_key"], multiline=False,
+        key = field("Chave NVIDIA NIM", cfg["api_key"], multiline=False,
                     password=True)
-        model = field("Modelo", cfg["model"], multiline=False)
+        model = field("Modelo NVIDIA", cfg["model"], multiline=False)
         pers = field("Personalidade", cfg["personality"], multiline=True,
                      height=dp(130))
 
@@ -519,7 +543,7 @@ class AuroraApp(App):
 
         def do_save(*_):
             cfg["api_key"] = key.text.strip()
-            cfg["model"] = model.text.strip() or DEFAULT_CONFIG["model"]
+            cfg["model"] = model.text.strip() or DEFAULT_NVIDIA_MODEL
             cfg["personality"] = (pers.text.strip()
                                   or DEFAULT_CONFIG["personality"])
             self.store.save_cfg()
