@@ -1,6 +1,18 @@
 # Aurora Android
 
-Projeto da Aurora com interface Kivy e assistente de IA da Anthropic em **main.py**.
+Projeto da Aurora com interface Kivy e assistente de IA usando **NVIDIA NIM**.
+
+## Provedor de IA
+
+- Endpoint: `https://integrate.api.nvidia.com/v1/chat/completions`
+- Modelo padrão: `nvidia/nemotron-3.5-lightning-30b-a3b`
+- Protocolo: Chat Completions compatível com OpenAI.
+- A chave NVIDIA é digitada em **Config**, fica apenas na memória durante a sessão e não é gravada no `config.json`.
+- Configurações antigas com identificadores Claude são migradas automaticamente para o modelo NVIDIA padrão.
+
+A NVIDIA disponibiliza endpoints de avaliação gratuitos para prototipagem, sujeitos a limites que variam por modelo e tráfego. Confira os limites e as condições no catálogo NVIDIA. Não é uso ilimitado nem uma garantia de disponibilidade.
+
+**Privacidade:** no catálogo de avaliação, a NVIDIA informa que entradas e saídas podem ser registradas para operar e melhorar os serviços. Evite enviar dados pessoais, senhas ou informações confidenciais.
 
 ## Gerar o APK pelo GitHub Actions
 
@@ -11,15 +23,15 @@ Projeto da Aurora com interface Kivy e assistente de IA da Anthropic em **main.p
 5. Abra a execução concluída e baixe o artefato **Aurora-APK**.
 6. Extraia o arquivo `.apk` e instale no Android.
 
-O workflow valida alterações em Pull Requests para `main`, em pushes para `main` e em branches `fix/**`. A compilação usa Ubuntu 22.04, Java 17, Buildozer 1.5.0, Cython 0.29.34 e python-for-android na branch `master`, com Python 3.12 suportado por essa linha.
+O workflow valida alterações em Pull Requests para `main`, em pushes para `main` e em branches `fix/**`. A compilação usa Ubuntu 22.04, Java 17, Buildozer 1.5.0, Cython 0.29.34 e Android API 34.
 
 ## Dependências do aplicativo
 
-As bibliotecas Python usadas pelo aplicativo são declaradas em `buildozer.spec`: Python, Kivy, PyJNIus e Requests. A plataforma Android configurada é API 34, com API mínima 23.
+As bibliotecas Python usadas pelo aplicativo são declaradas em `buildozer.spec`: Python, Kivy, PyJNIus e Requests. A plataforma Android configurada é API 34, com API mínima 24.
 
-## Chave da API
+## Segurança da chave
 
-Por segurança, a chave da API é mantida somente na memória durante a sessão atual e não é gravada em `config.json`. Se o Android encerrar o processo ou o aplicativo for aberto novamente, será necessário inserir a chave outra vez em **Config**. Personalidade e modelo continuam salvos.
+Nunca coloque a chave NVIDIA no código, em arquivos do repositório ou em mensagens públicas. A Aurora pede a chave dentro do app e mantém o valor somente na memória da sessão. Ao fechar completamente o aplicativo, será necessário digitá-la novamente.
 
 ## Comandos locais
 
